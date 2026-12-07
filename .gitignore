@@ -5,6 +5,7 @@
 /.qodo/
 /.docs/
 /.github/modernize/
+/.git-backup-sha256/
 .env
 .env.*
 !.env.example

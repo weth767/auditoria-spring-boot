@@ -41,12 +41,12 @@ Injete `Auditoria` e registre o evento dentro da transação do serviço:
 
 ```java
 @Transactional
-public void aprovar(UUID solicitacaoId, UUID atorId) {
+public void atualizarProduto(UUID produtoId, UUID atorId) {
     // ... alteração de negócio ...
     auditoria.registrar(new EventoAuditoria(
-        UUID.randomUUID(), Instant.now(), "APROVAR", "Solicitações",
-        "SOLICITACAO", solicitacaoId.toString(), "compras", atorId.toString(),
-        null, Map.of("status", "PENDENTE"), Map.of("status", "APROVADA"),
+        UUID.randomUUID(), Instant.now(), "ATUALIZAR", "Produtos",
+        "PRODUTO", produtoId.toString(), "catalogo", atorId.toString(),
+        null, Map.of("nome", "Produto antigo"), Map.of("nome", "Produto atualizado"),
         Map.of()));
 }
 ```
@@ -54,7 +54,7 @@ public void aprovar(UUID solicitacaoId, UUID atorId) {
 Para um evento simples, UUID e instante são gerados automaticamente:
 
 ```java
-auditoria.registrar("APROVAR", "Solicitações", "SOLICITACAO", solicitacaoId.toString());
+auditoria.registrar("ATUALIZAR", "Produtos", "PRODUTO", produtoId.toString());
 ```
 
 Também é possível passar o UUID e/ou o instante: `registrar(id, instante, acao, funcionalidade, alvoTipo, alvoId)`, `registrar(id, acao, funcionalidade, alvoTipo, alvoId)` ou `registrar(instante, acao, funcionalidade, alvoTipo, alvoId)`. Ao criar `EventoAuditoria`, valores `null` para ID ou instante também são substituídos automaticamente. Para incluir serviço, ator, correlação, estados ou contexto, use o construtor completo ou a sobrecarga que recebe esses campos. A ação é obrigatória; os demais dados de contexto podem ser `null`.
