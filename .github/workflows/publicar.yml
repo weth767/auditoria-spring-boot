@@ -1,0 +1,34 @@
+name: Publicar pacote Maven
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          server-id: github
+      - name: Conferir versão e tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(bash ./mvnw --batch-mode --no-transfer-progress help:evaluate -Dexpression=project.version -q -DforceStdout)
+          if [[ "$VERSION" == *-SNAPSHOT || "$RELEASE_TAG" != "v$VERSION" ]]; then
+            echo "A versão deve ser estável e a tag deve ser v seguida da versão do pom.xml."
+            exit 1
+          fi
+      - name: Testar e publicar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash ./mvnw --batch-mode --no-transfer-progress deploy -DaltDeploymentRepository=github::https://maven.pkg.github.com/${{ github.repository }}
