@@ -1,4 +1,4 @@
-package io.github.weth767.auditoria.revisao;
+package io.github.weth767.audit.revision;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -11,25 +11,26 @@ import org.hibernate.envers.RevisionNumber;
 import org.hibernate.envers.RevisionTimestamp;
 
 @Entity
-@Table(name = "revisao_auditoria")
-@RevisionEntity(OuvinteRevisaoAuditoria.class)
-public class RevisaoAuditoria {
+@Table(name = "audit_revision")
+@RevisionEntity(AuditRevisionListener.class)
+public class AuditRevision {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) @RevisionNumber
     private int id;
 
     @RevisionTimestamp
-    private long instante;
+    @Column(name = "revision_timestamp")
+    private long timestamp;
 
-    @Column(name = "usuario_id")
-    private String usuarioId;
+    @Column(name = "user_id")
+    private String userId;
 
     @Column(length = 45)
     private String ip;
 
     public int getId() { return id; }
-    public long getInstante() { return instante; }
-    public String getUsuarioId() { return usuarioId; }
+    public long getTimestamp() { return timestamp; }
+    public String getUserId() { return userId; }
     public String getIp() { return ip; }
-    void setUsuarioId(String usuarioId) { this.usuarioId = usuarioId; }
+    void setUserId(String userId) { this.userId = userId; }
     void setIp(String ip) { this.ip = ip; }
 }
