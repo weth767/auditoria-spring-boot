@@ -1,2 +1,3 @@
-io.github.weth767.auditoria.AutoconfiguracaoAuditoria
-io.github.weth767.auditoria.AutoconfiguracaoRevisaoAuditoria
+io.github.weth767.audit.AuditAutoConfiguration
+io.github.weth767.audit.AuditRevisionAutoConfiguration
+io.github.weth767.audit.EntityAuditAutoConfiguration

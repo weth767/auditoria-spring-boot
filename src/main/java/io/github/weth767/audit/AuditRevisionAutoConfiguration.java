@@ -1,4 +1,4 @@
-package io.github.weth767.auditoria;
+package io.github.weth767.audit;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,20 +13,20 @@ import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfigurat
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration(before = HibernateJpaAutoConfiguration.class)
-@ConditionalOnProperty(prefix = "auditoria", name = "revisao-contexto", havingValue = "true", matchIfMissing = true)
-public class AutoconfiguracaoRevisaoAuditoria {
+@ConditionalOnProperty(prefix = "audit", name = "revision-context", havingValue = "true", matchIfMissing = true)
+public class AuditRevisionAutoConfiguration {
     @Bean
-    static BeanDefinitionRegistryPostProcessor incluirRevisaoAuditoria() {
+    static BeanDefinitionRegistryPostProcessor includeAuditRevision() {
         return new BeanDefinitionRegistryPostProcessor() {
             @Override
             public void postProcessBeanDefinitionRegistry(BeanDefinitionRegistry registry) {
                 BeanFactory factory = (BeanFactory) registry;
-                List<String> pacotes = new ArrayList<>();
+                List<String> packages = new ArrayList<>();
                 if (!registry.containsBeanDefinition(EntityScanPackages.class.getName()) && AutoConfigurationPackages.has(factory)) {
-                    pacotes.addAll(AutoConfigurationPackages.get(factory));
+                    packages.addAll(AutoConfigurationPackages.get(factory));
                 }
-                pacotes.add("io.github.weth767.auditoria.revisao");
-                EntityScanPackages.register(registry, pacotes);
+                packages.add("io.github.weth767.audit.revision");
+                EntityScanPackages.register(registry, packages);
             }
         };
     }

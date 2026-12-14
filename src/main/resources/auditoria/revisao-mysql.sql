@@ -1,7 +1,7 @@
--- Exemplo para um serviço sem histórico Envers existente. Não executado automaticamente.
-CREATE TABLE IF NOT EXISTS revisao_auditoria (
+-- Example for a service without existing Envers history. Not executed automatically.
+CREATE TABLE IF NOT EXISTS audit_revision (
     id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    instante BIGINT NOT NULL,
-    usuario_id VARCHAR(255),
+    revision_timestamp BIGINT NOT NULL,
+    user_id VARCHAR(255),
     ip VARCHAR(45)
 ) ENGINE=InnoDB;

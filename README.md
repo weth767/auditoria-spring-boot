@@ -1,116 +1,98 @@
-# Biblioteca de auditoria
+# Spring Boot audit library
 
-Para instalar e testar em um microsserviço, consulte o [guia de integração](GUIA-INTEGRACAO-AUDITORIA.md).
+This Java 17 / Spring Boot 3.4 library records manual business events and, optionally, annotated entity changes in a configurable event table. Hibernate Envers can also maintain separate entity history.
 
-Para criar o repositório e publicar versões no GitHub Packages, consulte o [guia de publicação](GUIA-PUBLICACAO-GITHUB.md).
+See the [integration guide](GUIA-INTEGRACAO-AUDITORIA.md), [migration guide](COMUNICADO-MIGRACAO-SERVICOS.md), and [Maven Central publishing guide](GUIA-PUBLICACAO-MAVEN-CENTRAL.md).
 
-Biblioteca para serviços Spring Boot 3.4 e Java 17. Eventos de negócio são gravados por JDBC; alterações em entidades e campos selecionados são versionadas pelo Hibernate Envers. São históricos distintos: configurar `auditoria.tabela` muda somente a tabela dos eventos. O Envers usa uma tabela por entidade auditada e uma tabela de revisões.
+## Dependency
 
-## Instalação
-
-Execute `.\mvnw.cmd clean install` no Windows (ou `./mvnw clean install` em Linux/macOS) e adicione ao serviço:
+Install locally with `./mvnw clean install` (Windows: `.\mvnw.cmd clean install`) or use the artifact after it is published:
 
 ```xml
 <dependency>
     <groupId>io.github.weth767</groupId>
     <artifactId>auditoria-spring-boot</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
-## Tabela de eventos
-
-Configure em `application.yml`:
+## Configuration
 
 ```yaml
-auditoria:
-  tabela: public.meus_eventos
-  banco: postgresql # ou mysql
-  criar-tabela: true
+audit:
+  database: postgresql # or mysql
+  table: audit_event # optionally schema-qualified, e.g. public.audit_event
+  create-table: true
+  entity-events-enabled: false
+  revision-context: true
 ```
 
-Os padrões são `evento_auditoria`, `postgresql` e criação automática habilitada. Selecione `mysql` para serviços que usam MySQL. Na inicialização, a biblioteca executa `CREATE TABLE IF NOT EXISTS` no banco da aplicação, usando os tipos adequados ao banco selecionado. São aceitos nomes minúsculos com letras, números e `_`, opcionalmente precedidos de schema (ou database, no MySQL). O schema deve existir, e o usuário do banco deve ter permissão de criação. Caso a criação falhe, a inicialização falha.
+These are the defaults. The schema must already exist. Table identifiers must be lowercase and may contain letters, digits and underscores, with an optional schema. Automatic creation requires a JDBC connection and CREATE permission; it creates only the event table. Existing tables are neither validated nor modified. To manage the schema with migrations set `audit.create-table: false`; see the [PostgreSQL event table example](src/main/resources/auditoria/evento-auditoria.sql). Use UTC for MySQL connections and servers.
 
-Com a criação automática habilitada, a biblioteca exige um `JdbcTemplate` e informa um erro na inicialização se ele não estiver disponível. Configure o `DataSource` e o driver JDBC no serviço. Se a criação falhar, a mensagem indica os pontos a verificar e preserva a causa original do banco.
+## Manual events
 
-Falhas de criação da tabela e de gravação de eventos são registradas no nível `ERROR`, com o nome da tabela e a exceção original do banco para diagnóstico. A biblioteca não inclui intencionalmente os dados do evento na mensagem, mas detalhes fornecidos pelo driver do banco podem conter dados; trate os logs conforme as políticas do serviço. A exceção continua sendo propagada e a transação pode ser revertida.
-
-Uma tabela existente não é alterada nem validada: ela deve ter as colunas e tipos esperados. Para controlar o esquema por migration, use `criar-tabela: false` e crie a tabela previamente; há um [exemplo para PostgreSQL](src/main/resources/auditoria/evento-auditoria.sql). A configuração precisa corresponder ao banco efetivamente utilizado. No MySQL, configure a conexão e o servidor para usar UTC ao gravar e consultar instantes. A criação automática trata apenas a tabela de eventos, não as tabelas do Envers.
-
-Injete `Auditoria` e registre o evento dentro da transação do serviço:
+Inject `io.github.weth767.audit.Audit` and call `record` inside an active Spring transaction:
 
 ```java
 @Transactional
-public void atualizarProduto(UUID produtoId, UUID atorId) {
-    // ... alteração de negócio ...
-    auditoria.registrar(new EventoAuditoria(
-        UUID.randomUUID(), Instant.now(), "ATUALIZAR", "Produtos",
-        "PRODUTO", produtoId.toString(), "catalogo", atorId.toString(),
-        null, Map.of("nome", "Produto antigo"), Map.of("nome", "Produto atualizado"),
-        Map.of()));
+public void approve(String id) {
+    // Perform the business operation in the same transaction.
+    audit.record("APPROVE", "Orders", "ORDER", id);
 }
 ```
 
-Para um evento simples, UUID e instante são gerados automaticamente:
+`AuditEvent` supports an explicit UUID and timestamp, service, actor ID, IP, correlation ID, previous and current states, and context. Missing IDs and timestamps are generated automatically. States and context are maps serialized as JSON. The event is rolled back with the transaction. If a failed operation must leave an event, arrange a separate transaction in the application.
+
+## Annotated entity events
+
+Enable `audit.entity-events-enabled: true`, then explicitly select the entity and basic fields:
 
 ```java
-auditoria.registrar("ATUALIZAR", "Produtos", "PRODUTO", produtoId.toString());
-```
+import io.github.weth767.audit.AuditEntity;
+import io.github.weth767.audit.AuditedField;
 
-Também é possível passar o UUID e/ou o instante: `registrar(id, instante, acao, funcionalidade, alvoTipo, alvoId)`, `registrar(id, acao, funcionalidade, alvoTipo, alvoId)` ou `registrar(instante, acao, funcionalidade, alvoTipo, alvoId)`. Ao criar `EventoAuditoria`, valores `null` para ID ou instante também são substituídos automaticamente. Para incluir serviço, ator, correlação, estados ou contexto, use o construtor completo ou a sobrecarga que recebe esses campos. A ação é obrigatória; os demais dados de contexto podem ser `null`.
-
-O método exige transação ativa; falhas de gravação causam erro e a reversão da transação reverte o evento. Para ações que falham, como login malsucedido, escolha explicitamente no serviço uma transação separada quando o evento precisar sobreviver ao rollback. Mapas são armazenados como JSON em colunas de texto. Não inclua senhas, tokens, códigos de verificação, links de acesso ou outros dados não autorizados.
-
-## Usuário e IP opcionais
-
-O serviço pode disponibilizar um único bean `ProvedorContextoAuditoria`; ele é consultado ao registrar o evento ou criar a revisão Envers. O serviço deve retornar o identificador extraído de um JWT já validado e o IP de origem confiável, quando disponíveis. Sem bean, ou quando o bean retorna `null`, os campos ficam nulos. Exemplo esquemático, adaptável à autenticação do serviço:
-
-```java
-@Bean
-ProvedorContextoAuditoria provedorContextoAuditoria() {
-    return () -> new ContextoAuditoria(
-        usuarioDaOperacaoAtual(), // null se não houver usuário autenticado
-        ipDaRequisicaoAtual()     // null se não houver requisição
-    );
-}
-```
-
-O provedor deve buscar os dados da execução atual a cada chamada e lidar com execução fora de requisições HTTP. Não armazene o token. Configure a origem do IP de modo compatível com proxies confiáveis; cabeçalhos encaminhados por clientes não são confiáveis por si só. Em tarefas assíncronas, o contexto precisa ser propagado pelo serviço quando necessário. Falhas no provedor são propagadas e podem reverter a transação.
-
-Para eventos manuais, `atorId` e `ip` fornecidos no construtor completo de `EventoAuditoria` têm prioridade individual sobre o provedor. Por exemplo, com `atorId` explícito e `ip` nulo, o IP é preenchido pelo provedor. A coluna `ip` já consta da criação automática de tabelas novas; para uma tabela anterior, aplique uma migration como [este exemplo](src/main/resources/auditoria/adicionar-ip-eventos.sql), adaptando o nome configurado.
-
-## Alterações em entidades
-
-A biblioteca já inclui e ativa o Hibernate Envers. Para auditar apenas campos específicos, use `@Audited` em cada campo, e configure o nome da tabela de histórico por entidade quando necessário:
-
-```java
 @Entity
-@AuditTable(value = "historico_produto", schema = "public")
-public class Produto {
-    @Id private UUID id;
-    @Audited private String nome;
-    private String dadoNaoAuditado;
+@AuditEntity(feature = "Products")
+public class Product {
+    @Id private Long id;
+    @AuditedField private String name;
+    private String internalNotes;
 }
 ```
 
-Para auditar todos os campos da entidade, use `@Audited` na classe. Se precisar excluir algum campo, use `@NotAudited`:
+Hibernate inserts `CREATE`, `UPDATE` and `DELETE` events into the same configured event table. The selected fields appear as JSON in `before_state` and `after_state`; a create has no previous state and a delete has no current state. Updates affecting only unselected fields do not produce events. The entity name and textual ID identify the target. These operations share the application's transaction. Each flush may produce an event.
 
-```java
-@Entity
-@Audited
-@AuditTable(value = "historico_produto", schema = "public")
-public class Produto {
-    @Id private UUID id;
-    private String nome;
-    private BigDecimal preco;
-    @NotAudited private String dadoNaoAuditado;
-}
+Only basic fields or getters are supported, not relationships, collections or components. Use simple IDs with a stable text representation. An update with no available previous state fails. Direct SQL and bulk JPQL/SQL are not observed. Select fields carefully: avoid passwords, tokens and other sensitive information.
+
+## Context and Envers
+
+An optional `AuditContextProvider` bean returns `new AuditContext(userId, ip)` for the current operation. Explicit event actor and IP values each take precedence over the provider. The provider must handle calls outside HTTP requests and obtain identity from an already authenticated principal; configure trusted proxies before relying on forwarded IP addresses.
+
+For a separate entity history, use Hibernate Envers `@Audited`, `@NotAudited` and optionally `@AuditTable`. Create the revision table and each entity history table through migrations; see the integration guide. Envers and annotated event auditing may be used together. Entity history is not created by `audit.create-table`.
+
+## Optional external destinations
+
+The default `audit.destination: jdbc` writes to the application's JDBC data source in its transaction. For an independent SQL database, set `audit.destination: external-jdbc` and provide a `JdbcTemplate` bean named `auditJdbcTemplate` (or set `audit.external-jdbc-template` to its name). Configure `audit.database`, `audit.table` and `audit.create-table` for that destination. The external template must use a different data source; make the application's primary data source explicit when using multiple beans.
+
+To send events to MongoDB, add the optional MongoDB synchronous driver to the application and configure:
+
+```xml
+<dependency>
+    <groupId>org.mongodb</groupId>
+    <artifactId>mongodb-driver-sync</artifactId>
+</dependency>
 ```
 
-As anotações são de `org.hibernate.envers`. Uma mudança apenas em campos não auditados não gera uma revisão. A criação, atualização e exclusão feitas pelo Hibernate geram revisões; o histórico contém os valores dos campos auditados da entidade, não apenas os campos alterados. Revise todos os campos antes de auditar uma entidade inteira.
+```yaml
+audit:
+  destination: mongodb
+  mongo-uri: ${AUDIT_MONGO_URI}
+  mongo-database: audit_logs
+  mongo-collection: audit_events
+```
 
-Inclua nas migrations do serviço as tabelas de revisão e de auditoria, com colunas compatíveis com as entidades e a versão do Envers. A biblioteca registra a entidade `RevisaoAuditoria`, que usa a tabela `revisao_auditoria` com `id`, `instante`, `usuario_id` e `ip`. Há exemplos para um serviço sem histórico anterior em [PostgreSQL](src/main/resources/auditoria/revisao-postgresql.sql) e [MySQL](src/main/resources/auditoria/revisao-mysql.sql); as tabelas de histórico das entidades também precisam ser criadas por migration e referenciar essa revisão.
+MongoDB creates the collection on first insert if the account has permission. Both manual and annotated events use the selected destination; Envers remains in the application's relational database. MongoDB document fields use the event column names, with structured JSON states. The URI can include credentials: use a secret manager, TLS, least-privilege accounts and the authentication options appropriate to the server; do not commit credentials. The MongoDB driver is optional and must be supplied by the consumer.
 
-**Serviços que já usam Envers:** a biblioteca passa a usar uma revisão personalizada. Se já existir histórico (por exemplo, `revinfo`) ou outra entidade `@RevisionEntity`, não basta criar uma nova tabela vazia: é necessário planejar a migração das revisões, das chaves estrangeiras e do gerador de IDs, ou manter a revisão própria e integrar o provedor nela. É possível desabilitar a inclusão automática com `auditoria.revisao-contexto: false` quando a varredura de entidades do serviço não incluir o pacote da biblioteca; nesse caso a revisão própria precisa consumir o provedor. Não aplique os exemplos cegamente a históricos existentes.
+External destinations write synchronously. A write failure propagates and can roll back the business transaction, but there is **no distributed transaction**: an external event can remain after a subsequent business rollback or commit failure, and a network error may leave the write outcome unknown. A transactional outbox and a reliable relay are needed for atomic, retryable delivery. The SQL and MongoDB insert paths treat event values as data; SQL table names are restricted to validated identifiers. Library error logs report SQL state/vendor code or MongoDB exception type/code without copying event values or driver messages. The original exception is propagated and application handlers and database/driver logs may contain sensitive details: configure error handling and logging accordingly. Do not record secrets or unauthorized data.
 
-O Envers grava as revisões na transação da alteração e captura apenas alterações feitas pelo Hibernate, não SQL direto ou operações JPQL em lote. A biblioteca não implementa consulta, autorização, exportação, retenção ou centralização dos históricos.
+**Breaking change:** the English API, properties and database columns replace the previous Portuguese names. Existing installations require the [migration guide](COMUNICADO-MIGRACAO-SERVICOS.md) before upgrading.
